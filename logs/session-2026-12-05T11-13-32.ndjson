@@ -1,0 +1,6 @@
+{"seq":1,"t":"2026-12-05T11:13:32.598Z","pt":151.7,"ev":"session","note":"start","session":"2026-12-05T11-13-32","url":"http://localhost:5178/","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36","burstRule":{"windowMs":40,"minDistinct":6,"holdMs":150,"endMs":200},"controls":0,"ignored":[]}
+{"seq":2,"t":"2026-12-05T11:13:34.049Z","pt":1603,"ev":"devices","inputs":[{"name":"Arduino Leonardo","manufacturer":"Arduino SA","id":"input-0","state":"connected","connection":"closed"}],"outputs":[{"name":"Arduino Leonardo","manufacturer":"Arduino SA","id":"output-1","state":"connected","connection":"closed"}]}
+{"seq":3,"t":"2026-12-05T11:13:34.049Z","pt":1603.4,"ev":"device","name":"Arduino Leonardo","type":"input","id":"input-0","state":"connected","connection":"open"}
+{"seq":4,"t":"2026-12-05T11:13:40.500Z","pt":8053.7,"ev":"midi","src":"Arduino Leonardo","raw":"B0 02 00","key":"cc:1:2","kind":"cc","ch":1,"num":2,"v":0,"prev":null,"dt":null,"role":"inbox","burst":null,"near":1}
+{"seq":5,"t":"2026-12-05T11:13:40.502Z","pt":8056,"ev":"action","action":"new-signal","key":"cc:1:2","detail":{"v":0,"src":"Arduino Leonardo"}}
+{"seq":6,"t":"2026-12-05T11:13:44.365Z","pt":11919.3,"ev":"action","action":"import","key":null,"detail":{"file":"midi-map.json","controls":46,"ignored":0}}

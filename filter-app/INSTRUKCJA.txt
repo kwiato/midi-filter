@@ -1,0 +1,65 @@
+MIDI FILTR: kontroler -> filtr -> loopMIDI -> Resolume
+=====================================================
+
+Filtr tylko CZYTA sygnał z kontrolera. Nic do niego nie wysyła i niczego w nim nie zmienia.
+
+Co odrzuca (lista w midi-map.json, z mappera):
+- ignorowane i "uszkodzone" kontrolki,
+- bursty: 8+ kontrolek w 15 ms, czyli kontroler wysyła wszystko naraz (wadliwa kontrolka),
+- twin: dwie kontrolki z tą samą wartością w 3 ms (wspólny sygnał),
+- pełzanie: wolne zmiany na kontrolkach oznaczonych "Pełza sama",
+- powtórki tej samej wartości.
+Opóźnienie: około 5 ms.
+
+
+INSTALACJA (raz, około 10 min)
+------------------------------
+1. Zainstaluj loopMIDI (Tobias Erichsen):
+     winget install TobiasErichsen.loopMIDI
+   albo ze strony tobias-erichsen.de.
+2. Otwórz loopMIDI, wpisz nazwę portu:  Kontroler-Filtered  i kliknij "+".
+   Zostaw loopMIDI włączone (ikona w zasobniku). Warto zaznaczyć autostart.
+3. Rozpakuj ten folder, np. do C:\midi-filter.
+4. Uruchom lista-portow.bat i sprawdź, czy widać "Arduino Leonardo" (wejście)
+   i "Kontroler-Filtered" (wyjście).
+   Pierwsze uruchomienie: Windows SmartScreen albo antywirus może ostrzec, bo plik .exe
+   nie jest podpisany. Wtedy: "Więcej informacji" > "Uruchom mimo to".
+
+
+URUCHAMIANIE (za każdym razem)
+------------------------------
+Kolejność: loopMIDI -> start.bat -> Resolume.
+
+1. Podłącz kontroler.
+2. Uruchom start.bat. Na dole okna ma być:  wejście: OK | wyjście: OK
+   - "ZAJĘTE": kontroler trzyma już inny program (zwykle Resolume). Wyłącz w nim
+     kontroler (punkt 3), a filtr sam podłączy się w ciągu 2 s.
+   - "BRAK" przy wyjściu: brak portu w loopMIDI (instalacja, punkt 2).
+3. Resolume > Preferences > MIDI:
+   - "Arduino Leonardo": Input WYŁĄCZONY (inaczej Resolume dostaje też surowy, wadliwy sygnał),
+   - "Kontroler-Filtered": Input WŁĄCZONY.
+4. Okno filtra zostaw otwarte (może być zminimalizowane).
+
+
+SPRAWDŹ PRZED WYSTĘPEM (około 5 min)
+------------------------------------
+1. Rusz kilkoma gałkami i suwakami: Resolume reaguje.
+2. Porusz wadliwą kontrolką: w Resolume nic nie skacze, a w oknie filtra rośnie licznik "burst".
+3. WAŻNE: sprawdź, czy dotychczasowe mapowania (shortcuty) w Resolume nadal reagują.
+   Jeśli Resolume zapisał je dla urządzenia "Arduino Leonardo", po przejściu na
+   "Kontroler-Filtered" trzeba je przemapować. Numery CC się nie zmieniają.
+
+
+AWARIA W TRAKCIE
+----------------
+- Klawisz  b  w oknie filtra: BYPASS, czyli wszystko idzie bez filtra. Drugie b wraca do filtra.
+- Pełny powrót do stanu bez filtra: zamknij okno filtra (q), w Resolume włącz Input
+  "Arduino Leonardo" i wyłącz "Kontroler-Filtered".
+- Odłączony kabel: filtr sam podłączy kontroler ponownie po włożeniu (w ciągu 2 s).
+
+
+ZMIANY
+------
+- Lista blokowanych, ignorowanych i pełzających kontrolek: wyeksportuj midi-map.json z mappera
+  i podmień plik w tym folderze. Potem uruchom start.bat ponownie.
+- Logi: folder logs (start, urządzenia, bursty, twin, statystyki co minutę).

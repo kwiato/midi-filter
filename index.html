@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>MIDI mapper</title>
+<style>
+  :root {
+    --bg: #121418; --panel: #1b1e24; --panel2: #23272f; --line: #2f3440; --text: #e6e8ec; --muted: #8b92a0;
+    --accent: #4fb3ff; --ok: #4cd08a; --warn: #ffb547; --bad: #ff5d5d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); color: #000; border-color: var(--accent); }
+  input[type=text] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; width: 100%; }
+
+  .app { display: grid; grid-template: "top top top" auto "inbox board detail" 1fr / 260px 1fr 280px; height: 100%; }
+  header { grid-area: top; display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  .stat { color: var(--muted); }
+  .stat b { color: var(--text); font-weight: 600; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; vertical-align: middle; }
+  .dot.ok { background: var(--ok); }
+  .spacer { flex: 1; }
+  #burst { color: var(--warn); }
+
+  aside { background: var(--panel); overflow: auto; padding: 10px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 4px 0 10px; }
+  #inbox-panel { grid-area: inbox; border-right: 1px solid var(--line); }
+  #detail { grid-area: detail; border-left: 1px solid var(--line); }
+  .empty { color: var(--muted); }
+
+  .sig { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  .sig.flash { border-color: var(--accent); }
+  .sig .row { display: flex; justify-content: space-between; align-items: baseline; }
+  .sig .id { font-weight: 600; }
+  .sig .meta { color: var(--muted); font-size: 12px; }
+  .bar { height: 4px; background: var(--bg); border-radius: 2px; margin: 6px 0; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; }
+  .sig .acts { display: flex; gap: 4px; flex-wrap: wrap; }
+  .sig .acts button { padding: 2px 7px; font-size: 12px; }
+
+  #board { grid-area: board; overflow: auto; position: relative; }
+  #surface { position: relative; width: 2400px; height: 1500px;
+    background-image: radial-gradient(circle, #2a2f3a 1px, transparent 1px); background-size: 20px 20px; }
+
+  .ctl { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; text-align: center; user-select: none; touch-action: none; }
+  .edit .ctl { cursor: grab; }
+  .ctl.dragging { cursor: grabbing; opacity: .85; z-index: 10; }
+  .ctl.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .ctl.hit { box-shadow: 0 0 0 2px var(--ok); }
+  .ctl.ghost { box-shadow: 0 0 0 2px var(--warn); }
+  .ctl.broken { background: repeating-linear-gradient(135deg, #2a1a1d 0 8px, #22161a 8px 16px); border-color: #6b2b33; }
+  .ctl .name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctl .num { font-size: 10px; color: var(--muted); }
+  .ctl .fx { position: absolute; left: 6px; right: 6px; bottom: 2px; height: 3px; border-radius: 2px; background: transparent; }
+  .ctl .fx.ok { background: var(--ok); }
+  .ctl .fx.drop { background: var(--bad); }
+  select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; max-width: 220px; }
+  .ctl .val { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ctl svg { display: block; margin: 2px auto; }
+  .ctl.broken .name::before { content: "⛔ "; }
+  .ctl.drift .name::before { content: "〰 "; }
+
+  #detail .field { margin-bottom: 10px; }
+  #detail label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  #detail .types { display: flex; gap: 4px; }
+  #detail canvas { width: 100%; height: 120px; background: var(--bg); border-radius: 6px; display: block; }
+  #detail dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+  #detail dt { color: var(--muted); }
+  #detail dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .danger { border-color: #6b2b33; }
+  #log { font: 11px/1.4 ui-monospace, Consolas, monospace; color: var(--muted); max-height: 260px; overflow: auto; white-space: pre; }
+  #log-file.err { color: var(--bad); }
+  .logbar { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+  .logbar h2 { margin: 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>MIDI mapper</h1>
+    <span class="stat"><span id="dev-dot" class="dot"></span><span id="dev">brak urządzeń</span></span>
+    <span class="stat">msg/s: <b id="rate">0</b></span>
+    <span class="stat">na mapie: <b id="count-map">0</b></span>
+    <span class="stat">zablokowane: <b id="count-broken">0</b></span>
+    <span id="burst" class="stat"></span>
+    <span class="stat" title="Każda wiadomość MIDI i każda akcja trafia do pliku w midi-mapper/logs">log: <b id="log-count">0</b> <span id="log-file"></span></span>
+    <span class="spacer"></span>
+    <span class="stat" title="Filtr: co dostałby DAW">Filtr <span id="fstats">–</span></span>
+    <label class="stat">wyjście: <select id="out"><option value="">tylko podgląd (nic nie wysyłam)</option></select></label>
+    <button id="btn-edit" class="on" title="Przeciąganie elementów myszką">Edycja układu</button>
+    <button id="btn-export">Eksport JSON</button>
+    <button id="btn-import">Import</button>
+    <input id="file" type="file" accept="application/json" hidden>
+    <button id="btn-reset" class="danger">Wyczyść</button>
+  </header>
+
+  <aside id="inbox-panel">
+    <h2>Nowe sygnały</h2>
+    <div id="inbox"><p class="empty">Rusz gałką, suwakiem albo przełącznikiem: pojawi się tutaj.</p></div>
+    <h2 style="margin-top:16px">Ignorowane</h2>
+    <div id="ignored" class="empty">brak</div>
+  </aside>
+
+  <section id="board" class="edit"><div id="surface"></div></section>
+
+  <aside id="detail"><p class="empty">Kliknij element na mapie, żeby zobaczyć jego sygnał.</p></aside>
+</div>
+
+<script type="module">
+import { createFilter } from './filter-core.mjs';
+// ---------- state ----------
+const STORE = 'midi-mapper-v1';
+const TYPES = { knob: 'Gałka', slider: 'Suwak', switch: 'Przełącznik' };
+const SIZE = { knob: [84, 122], slider: [64, 206], switch: [76, 98] };
+const GRID = 10, HIST_MS = 15000, BURST_WINDOW = 15, BURST_MIN = 8; // same rule as filter-core.mjs
+
+let saved = { controls: {}, ignored: [] };
+try { saved = Object.assign(saved, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch {}
+const controls = saved.controls;            // key -> {key, kind, ch, num, type, name, x, y, broken}
+const ignored = new Set(saved.ignored);
+const live = new Map();                     // key -> {v, count, min, max, last, hist[], bursts, src}
+const inbox = new Set();                    // keys seen, not placed, not ignored
+const changed = new Set();
+let selected = null, editMode = true, inboxDirty = true, msgThisSec = 0;
+const recent = [];                          // [{t, key}] for burst detection
+let burstCount = 0;
+
+const $ = (id) => document.getElementById(id);
+let stateTimer = 0;
+const save = () => {
+  localStorage.setItem(STORE, JSON.stringify({ controls, ignored: [...ignored] }));
+  filter.setIgnored([...ignored]); filter.setBlocked(brokenKeys()); filter.setDrift(driftKeys());
+  // mirror the map to midi-mapper/midi-map.json, so it can be read without exporting
+  clearTimeout(stateTimer);
+  stateTimer = setTimeout(() => fetch('/state', { method: 'POST', body: JSON.stringify(exportData(), null, 2) }).catch(() => {}), 400);
+};
+
+// ---------- log ----------
+// Every MIDI message and every user action becomes one NDJSON line in logs/session-<id>.ndjson.
+const SESSION = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+const logQueue = [], uiLines = [];
+let logSeq = 0, logFailed = false, showRaw = false;
+function wall(pt) { return new Date(performance.timeOrigin + pt).toISOString(); }
+function logEv(ev, data, pt = performance.now()) {
+  const rec = Object.assign({ seq: ++logSeq, t: wall(pt), pt: Math.round(pt * 100) / 100, ev }, data);
+  logQueue.push(JSON.stringify(rec));
+  if ((ev !== 'midi' && ev !== 'filter') || showRaw) uiLine(rec);
+  if (logQueue.length > 200000) logQueue.splice(0, logQueue.length - 200000); // server down for very long: keep the newest
+}
+function uiLine(r) {
+  const time = r.t.slice(11, 23);
+  let text;
+  if (r.ev === 'midi') text = `${r.raw}  ${r.key} = ${r.v}${r.burst ? '  [burst ' + r.burst + ']' : ''}${r.role === 'ignored' ? '  (ign.)' : ''}`;
+  else if (r.ev === 'burst-start') text = `BURST ${r.id} start: ${r.distinct} sygnałów w ${BURST_WINDOW} ms`;
+  else if (r.ev === 'burst-end') text = `BURST ${r.id} koniec: ${r.durationMs} ms, ${r.messages} msg, ${r.keys.length} sygnałów`;
+  else if (r.ev === 'action') text = `akcja: ${r.action} ${r.key || ''} ${r.detail ? JSON.stringify(r.detail) : ''}`;
+  else if (r.ev === 'device') text = `urządzenie: ${r.name} ${r.state}/${r.connection}`;
+  else if (r.ev === 'filter') text = `  filtr: ${r.key} = ${r.v} ${r.why ? '✗ ' + r.why : '→ DAW' + (r.sent ? '' : ' (podgląd)')}`;
+  else if (r.ev === 'filter-twin') text = `FILTR twin: ${r.keys.join(' + ')} = ${r.v} (wspólny sygnał, odrzucam oba)`;
+  else if (r.ev === 'filter-burst') text = `FILTR burst: ${r.keys.length} sygnałów w 15 ms, odrzucam 300 ms`;
+  else if (r.ev === 'filter-error') text = `FILTR błąd: ${r.note}`;
+  else text = `${r.ev} ${r.note || ''}`;
+  uiLines.push(time + '  ' + text);
+  if (uiLines.length > 300) uiLines.shift();
+  uiLines.dirty = true;
+}
+async function flushLog() {
+  if (!logQueue.length) return;
+  const batch = logQueue.splice(0, 5000);
+  try {
+    const r = await fetch(`/log?s=${SESSION}`, { method: 'POST', body: batch.join('\n') + '\n' });
+    if (!r.ok) throw new Error(r.status);
+    logFailed = false;
+  } catch {
+    logQueue.unshift(...batch); logFailed = true;
+  }
+  $('log-file').textContent = logFailed ? '· błąd zapisu (serwer?)' : `· logs/session-${SESSION}.ndjson`;
+  $('log-file').classList.toggle('err', logFailed);
+}
+setInterval(flushLog, 1000);
+addEventListener('pagehide', () => { if (logQueue.length) navigator.sendBeacon(`/log?s=${SESSION}`, logQueue.splice(0).join('\n') + '\n'); });
+const logAction = (action, key, detail) => logEv('action', { action, key, detail });
+
+function keyLabel(key) {
+  const [kind, ch, num] = key.split(':');
+  const k = kind === 'cc' ? 'CC ' + num : kind === 'note' ? 'Nuta ' + num : 'Pitch bend';
+  return `${k} · kan. ${ch}`;
+}
+
+// ---------- MIDI in ----------
+const BURST_HOLD = 150, BURST_END = 200;
+let burst = null; // {id, start, last, messages, perKey: Map}
+const hex = (b) => b.toString(16).toUpperCase().padStart(2, '0');
+
+function handle(bytes, src = '', ts) {
+  const now = typeof ts === 'number' && ts > 0 ? ts : performance.now();
+  const [status, d1 = 0, d2 = 0] = bytes;
+  const raw = Array.from(bytes, hex).join(' ');
+  const type = status & 0xf0, ch = (status & 0x0f) + 1;
+  let key, v;
+  if (type === 0xb0) { key = `cc:${ch}:${d1}`; v = d2; }
+  else if (type === 0x90) { key = `note:${ch}:${d1}`; v = d2; }
+  else if (type === 0x80) { key = `note:${ch}:${d1}`; v = 0; }
+  else if (type === 0xe0) { key = `pb:${ch}:0`; v = ((d2 << 7) | d1) / 128; }
+  else { if (status !== 0xf8 && status !== 0xfe) logEv('midi-other', { src, raw }, now); return; } // clock/active sensing not logged
+
+  msgThisSec++;
+  let s = live.get(key);
+  const dt = s ? Math.round((now - s.last) * 100) / 100 : null, prev = s ? s.v : null;
+  if (!s) { s = { v, count: 0, min: v, max: v, last: now, hist: [], bursts: 0, src }; live.set(key, s); }
+  s.v = v; s.count++; s.last = now; s.src = src;
+  s.min = Math.min(s.min, v); s.max = Math.max(s.max, v);
+  s.hist.push(now, v);
+  while (s.hist.length && s.hist[0] < now - HIST_MS) s.hist.splice(0, 2);
+  changed.add(key);
+
+  // burst: many distinct signals within a few ms usually means electrical ghosting, not a hand
+  if (!ignored.has(key)) recent.push({ t: now, key });
+  while (recent.length && recent[0].t < now - BURST_WINDOW) recent.shift();
+  const distinct = new Set(recent.map((r) => r.key));
+  let started = false;
+  if (distinct.size >= BURST_MIN) {
+    if (!burst) {
+      // messages already in the window (this one included) belong to the burst too
+      burst = { id: ++burstCount, start: recent[0].t, last: now, messages: recent.length, perKey: new Map() };
+      for (const r of recent) burst.perKey.set(r.key, (burst.perKey.get(r.key) || 0) + 1);
+      started = true;
+      logEv('burst-start', { id: burst.id, distinct: distinct.size, keys: [...distinct].sort(sortKeys) }, now);
+      $('burst').textContent = `⚠ bursty: ${burstCount}`;
+    }
+    burst.last = now;
+    for (const k of distinct) { const ls = live.get(k); if (ls && ls.burstAt !== burst.id) { ls.burstAt = burst.id; ls.bursts++; } ghost(k); }
+  }
+  let inBurst = null;
+  if (burst && now - burst.last <= BURST_HOLD) {
+    inBurst = burst.id;
+    if (!started) { burst.messages++; burst.perKey.set(key, (burst.perKey.get(key) || 0) + 1); }
+  }
+
+  const c = controls[key];
+  const role = c ? 'placed' : ignored.has(key) ? 'ignored' : 'inbox';
+  logEv('midi', {
+    src, raw, key, kind: key.split(':')[0], ch, num: type === 0xe0 ? 0 : d1, v, prev, dt, role,
+    type: c ? c.type : undefined, name: c ? c.name : undefined, broken: c ? !!c.broken : undefined,
+    burst: inBurst, near: distinct.size,
+  }, now);
+  filter.input({ key, v, t: now, bytes: Array.from(bytes) });
+
+  if (!c && !ignored.has(key) && !inbox.has(key)) { inbox.add(key); inboxDirty = true; logAction('new-signal', key, { v, src }); }
+}
+
+setInterval(() => {
+  if (!burst) return;
+  const now = performance.now();
+  if (now - burst.last < BURST_END) return;
+  const perKey = Object.fromEntries([...burst.perKey].sort((a, b) => sortKeys(a[0], b[0])));
+  logEv('burst-end', { id: burst.id, durationMs: Math.round(burst.last - burst.start), messages: burst.messages, keys: Object.keys(perKey), perKey });
+  burst = null;
+}, 50);
+
+// ---------- filter (filter-core.mjs) ----------
+// Always computes what the DAW would get (preview). Sends only when an output port is chosen,
+// and never to the controller itself: nothing in this page may write to the controller.
+let midiAccess = null, controllerNames = new Set(), output = null;
+const fstat = new Map(); // key -> {out, v, drops: {why: n}, last: 'ok'|why}
+const brokenKeys = () => Object.values(controls).filter((c) => c.broken).map((c) => c.key);
+const driftKeys = () => Object.values(controls).filter((c) => c.drift && !c.broken).map((c) => c.key);
+const filter = createFilter({ delayMs: 5, ignored: [...ignored], blocked: brokenKeys(), drift: driftKeys() },
+  (m) => onFilter(m, null), (m, why) => onFilter(m, why));
+let filterEventsSeen = 0;
+
+function onFilter(m, why) {
+  let f = fstat.get(m.key);
+  if (!f) { f = { out: 0, v: null, drops: {} }; fstat.set(m.key, f); }
+  if (why) f.drops[why] = (f.drops[why] || 0) + 1; else { f.out++; f.v = m.v; }
+  f.last = why || 'ok';
+  if (why !== 'repeat') logEv('filter', { key: m.key, v: m.v, why, sent: !why && !!output });
+  if (!why && output) {
+    try { output.send(m.bytes); } catch (err) { logEv('filter-error', { note: String(err) }); }
+  }
+  if (why !== 'repeat') fxFlash(m.key, why ? 'drop' : 'ok');
+}
+setInterval(() => {
+  filter.process(performance.now());
+  // log detections made by the filter
+  while (filterEventsSeen < filter.events.length) {
+    const e = filter.events[filterEventsSeen++];
+    logEv('filter-' + e.type, { keys: e.keys.sort(sortKeys), v: e.v }, e.t);
+  }
+}, 2);
+setInterval(() => {
+  const s = filter.stats;
+  $('fstats').textContent = `→ DAW ${s.forwarded} · odrzucone: burst ${s.burst}, twin ${s.twin}, pełzanie ${s.drift}, powtórki ${s.repeat}, ign. ${s.ignored}, uszk. ${s.blocked}`;
+}, 500);
+
+function isControllerPort(p) { return controllerNames.has(p.name) || /arduino|leonardo/i.test(p.name); }
+function fillOutputs() {
+  const sel = $('out'), keep = sel.value;
+  sel.innerHTML = '<option value="">tylko podgląd (nic nie wysyłam)</option>';
+  if (!midiAccess) return;
+  for (const p of midiAccess.outputs.values()) {
+    if (isControllerPort(p) || /GS Wavetable/i.test(p.name)) continue; // never the controller; the GS synth would just play notes
+    const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o);
+  }
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
+  if (sel.value !== (output ? output.id : '')) selectOutput(sel.value);
+}
+function selectOutput(id) {
+  const p = id && midiAccess ? midiAccess.outputs.get(id) : null;
+  if (p && isControllerPort(p)) { output = null; $('out').value = ''; logEv('filter-error', { note: 'refused controller port ' + p.name }); return; }
+  output = p || null;
+  logAction('output', null, { id: id || null, name: output ? output.name : null });
+}
+
+async function initMidi() {
+  if (!navigator.requestMIDIAccess) { $('dev').textContent = 'ta przeglądarka nie ma Web MIDI (użyj Chrome/Edge)'; return; }
+  try {
+    const access = await navigator.requestMIDIAccess({ sysex: false });
+    midiAccess = access;
+    const bind = () => {
+      const names = [];
+      controllerNames = new Set([...access.inputs.values()].map((p) => p.name));
+      fillOutputs();
+      for (const input of access.inputs.values()) {
+        input.onmidimessage = (e) => handle(e.data, input.name, e.timeStamp);
+        names.push(input.name);
+      }
+      $('dev').textContent = names.length ? names.join(', ') : 'brak wejść MIDI';
+      $('dev-dot').classList.toggle('ok', names.length > 0);
+    };
+    bind();
+    const list = (m) => [...m.values()].map((p) => ({ name: p.name, manufacturer: p.manufacturer, id: p.id, state: p.state, connection: p.connection }));
+    logEv('devices', { inputs: list(access.inputs), outputs: list(access.outputs) });
+    access.onstatechange = (e) => {
+      const p = e.port;
+      logEv('device', { name: p.name, type: p.type, id: p.id, state: p.state, connection: p.connection });
+      bind();
+    };
+  } catch (err) {
+    $('dev').textContent = 'brak dostępu do MIDI: ' + err.message;
+  }
+}
+
+// ---------- inbox ----------
+function renderInbox() {
+  const box = $('inbox');
+  if (!inbox.size) box.innerHTML = '<p class="empty">Rusz gałką, suwakiem albo przełącznikiem: pojawi się tutaj.</p>';
+  else {
+    box.innerHTML = '';
+    [...inbox].sort(sortKeys).forEach((key) => {
+      const d = document.createElement('div');
+      d.className = 'sig'; d.dataset.key = key;
+      d.innerHTML = `<div class="row"><span class="id">${keyLabel(key)}</span><span class="meta" data-f="v"></span></div>
+        <div class="bar"><i></i></div>
+        <div class="meta" data-f="m"></div>
+        <div class="acts">
+          ${Object.entries(TYPES).map(([t, l]) => `<button data-t="${t}">${l}</button>`).join('')}
+          <button data-t="ignore" title="Nie pokazuj więcej">Ignoruj</button>
+        </div>`;
+      d.querySelectorAll('button').forEach((b) => b.onclick = () => b.dataset.t === 'ignore' ? ignoreKey(key) : place(key, b.dataset.t));
+      box.appendChild(d);
+      updateInboxItem(key);
+    });
+  }
+  const ig = $('ignored');
+  if (!ignored.size) { ig.textContent = 'brak'; ig.className = 'empty'; }
+  else {
+    ig.className = ''; ig.innerHTML = '';
+    [...ignored].sort(sortKeys).forEach((key) => {
+      const d = document.createElement('div');
+      d.className = 'sig'; d.innerHTML = `<div class="row"><span class="meta">${keyLabel(key)}</span><button>przywróć</button></div>`;
+      d.querySelector('button').onclick = () => { ignored.delete(key); if (live.has(key)) inbox.add(key); logAction('unignore', key, liveSummary(key)); save(); inboxDirty = true; };
+      ig.appendChild(d);
+    });
+  }
+  inboxDirty = false;
+}
+function updateInboxItem(key) {
+  const d = document.querySelector(`#inbox .sig[data-key="${key}"]`); if (!d) return;
+  const s = live.get(key); if (!s) return;
+  d.querySelector('[data-f=v]').textContent = Math.round(s.v);
+  d.querySelector('.bar i').style.width = (s.v / 127 * 100) + '%';
+  d.querySelector('[data-f=m]').textContent = `zakres ${Math.round(s.min)}–${Math.round(s.max)} · ${s.count} msg${s.bursts ? ' · w burstach ' + s.bursts + '×' : ''}`;
+  d.classList.add('flash'); clearTimeout(d._t); d._t = setTimeout(() => d.classList.remove('flash'), 150);
+}
+function sortKeys(a, b) {
+  const [ka, ca, na] = a.split(':'), [kb, cb, nb] = b.split(':');
+  return ka.localeCompare(kb) || ca - cb || na - nb;
+}
+function ignoreKey(key) { inbox.delete(key); ignored.add(key); logAction('ignore', key, liveSummary(key)); save(); inboxDirty = true; }
+// what the page knew about a signal at the moment of a decision
+function liveSummary(key) {
+  const s = live.get(key);
+  return s ? { v: s.v, min: s.min, max: s.max, count: s.count, bursts: s.bursts, src: s.src } : { seen: false };
+}
+
+// ---------- board ----------
+function freeSpot(type) {
+  const board = $('board'), [w, h] = SIZE[type];
+  const startX = Math.round((board.scrollLeft + 40) / GRID) * GRID, startY = Math.round((board.scrollTop + 40) / GRID) * GRID;
+  const rects = Object.values(controls).map((c) => [c.x, c.y, ...SIZE[c.type]]);
+  for (let y = startY; y < startY + 1200; y += GRID * 2) for (let x = startX; x < startX + board.clientWidth - w - 40; x += GRID * 2) {
+    if (!rects.some(([rx, ry, rw, rh]) => x < rx + rw + 10 && x + w + 10 > rx && y < ry + rh + 10 && y + h + 10 > ry)) return [x, y];
+  }
+  return [startX, startY];
+}
+function place(key, type) {
+  const [kind, ch, num] = key.split(':');
+  const [x, y] = freeSpot(type);
+  controls[key] = { key, kind, ch: +ch, num: +num, type, name: `${TYPES[type]} ${kind === 'cc' ? 'CC' + num : num}`, x, y, broken: false };
+  inbox.delete(key); inboxDirty = true; save();
+  logAction('place', key, Object.assign({ type, x, y }, liveSummary(key)));
+  renderCtl(key); select(key);
+}
+
+function renderCtl(key) {
+  const c = controls[key];
+  let el = document.getElementById('c-' + key);
+  if (!el) {
+    el = document.createElement('div'); el.id = 'c-' + key; el.className = 'ctl'; el.dataset.key = key;
+    $('surface').appendChild(el); attachDrag(el);
+  }
+  const [w, h] = SIZE[c.type];
+  Object.assign(el.style, { left: c.x + 'px', top: c.y + 'px', width: w + 'px', height: h + 'px' });
+  el.classList.toggle('broken', !!c.broken);
+  el.classList.toggle('drift', !!c.drift && !c.broken);
+  el.classList.toggle('sel', selected === key);
+  el.title = keyLabel(key);
+  let vis = '';
+  if (c.type === 'knob') vis = `<svg width="56" height="56" viewBox="0 0 56 56">
+      <path d="${arc(28, 28, 22, -135, 135)}" stroke="#2f3440" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path data-f="arc" d="" stroke="var(--accent)" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <line data-f="needle" x1="28" y1="28" x2="28" y2="12" stroke="var(--text)" stroke-width="2" stroke-linecap="round"/></svg>`;
+  else if (c.type === 'slider') vis = `<svg width="30" height="128" viewBox="0 0 30 128">
+      <rect x="13" y="4" width="4" height="120" rx="2" fill="#2f3440"/>
+      <rect data-f="fill" x="13" y="124" width="4" height="0" rx="2" fill="var(--accent)"/>
+      <rect data-f="thumb" x="3" y="118" width="24" height="12" rx="3" fill="var(--text)"/></svg>`;
+  else vis = `<svg width="48" height="28" viewBox="0 0 48 28">
+      <rect data-f="track" x="1" y="1" width="46" height="26" rx="13" fill="#2f3440"/>
+      <circle data-f="knob" cx="14" cy="14" r="10" fill="var(--text)"/></svg>`;
+  el.innerHTML = `<div class="name">${escapeHtml(c.name)}</div>${vis}<div class="val">–</div><div class="num">${c.kind === 'cc' ? 'CC' : c.kind === 'note' ? 'N' : 'PB'} ${c.num} · k${c.ch}</div><div class="fx" title="zielony: przeszło przez filtr, czerwony: odrzucone"></div>`;
+  updateCtl(key);
+}
+function updateCtl(key) {
+  const c = controls[key], s = live.get(key);
+  const el = document.getElementById('c-' + key); if (!el || !c) return;
+  const v = s ? s.v : 0, t = Math.max(0, Math.min(1, v / 127));
+  el.querySelector('.val').textContent = s ? (c.type === 'switch' ? (v >= 64 ? 'ON' : 'OFF') + ' · ' + Math.round(v) : Math.round(v)) : '–';
+  if (c.type === 'knob') {
+    const a = -135 + 270 * t;
+    el.querySelector('[data-f=arc]').setAttribute('d', t > 0.004 ? arc(28, 28, 22, -135, a) : '');
+    el.querySelector('[data-f=needle]').setAttribute('transform', `rotate(${a} 28 28)`);
+  } else if (c.type === 'slider') {
+    const y = 4 + 120 * (1 - t);
+    el.querySelector('[data-f=thumb]').setAttribute('y', y - 6);
+    const f = el.querySelector('[data-f=fill]'); f.setAttribute('y', y); f.setAttribute('height', 124 - y);
+  } else {
+    const on = v >= 64;
+    el.querySelector('[data-f=track]').setAttribute('fill', on ? 'var(--ok)' : '#2f3440');
+    el.querySelector('[data-f=knob]').setAttribute('cx', on ? 34 : 14);
+  }
+  if (s) { el.classList.add('hit'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('hit'), 140); }
+}
+function fxFlash(key, cls) {
+  const el = document.getElementById('c-' + key); if (!el) return;
+  const fx = el.querySelector('.fx'); if (!fx) return;
+  fx.className = 'fx ' + cls; clearTimeout(fx._t); fx._t = setTimeout(() => { fx.className = 'fx'; }, cls === 'drop' ? 500 : 150);
+}
+function ghost(key) {
+  const el = document.getElementById('c-' + key); if (!el) return;
+  el.classList.add('ghost'); clearTimeout(el._g); el._g = setTimeout(() => el.classList.remove('ghost'), 600);
+}
+function arc(cx, cy, r, a0, a1) {
+  const p = (a) => { const rad = (a - 90) * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)]; };
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+function attachDrag(el) {
+  el.addEventListener('pointerdown', (e) => {
+    const key = el.dataset.key, c = controls[key];
+    select(key);
+    if (!editMode || e.button !== 0) return;
+    const sx = e.clientX, sy = e.clientY, ox = c.x, oy = c.y;
+    try { el.setPointerCapture(e.pointerId); } catch {} el.classList.add('dragging');
+    const move = (ev) => {
+      c.x = Math.max(0, Math.round((ox + ev.clientX - sx) / GRID) * GRID);
+      c.y = Math.max(0, Math.round((oy + ev.clientY - sy) / GRID) * GRID);
+      el.style.left = c.x + 'px'; el.style.top = c.y + 'px';
+    };
+    const up = () => {
+      el.classList.remove('dragging'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up);
+      if (c.x !== ox || c.y !== oy) { logAction('move', key, { from: [ox, oy], to: [c.x, c.y] }); save(); }
+    };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  });
+}
+$('surface').addEventListener('pointerdown', (e) => { if (e.target.id === 'surface') select(null); });
+
+// ---------- detail ----------
+// The file in logs/ always gets everything; this panel shows events, and raw MIDI only when asked.
+const LOG_HTML = `<div class="logbar"><h2>Log</h2><label class="check"><input id="f-raw" type="checkbox"> surowe MIDI</label></div><div id="log"></div>`;
+function bindLogPanel() {
+  $('f-raw').checked = showRaw;
+  $('f-raw').onchange = (e) => { showRaw = e.target.checked; logAction('ui-raw-log', null, { on: showRaw }); };
+  const el = $('log'); el.textContent = uiLines.join('\n'); el.scrollTop = el.scrollHeight;
+}
+function select(key) {
+  if (selected === key) return;
+  selected = key;
+  document.querySelectorAll('.ctl.sel').forEach((n) => n.classList.remove('sel'));
+  if (key) document.getElementById('c-' + key)?.classList.add('sel');
+  renderDetail();
+}
+function renderDetail() {
+  const d = $('detail');
+  const c = selected && controls[selected];
+  if (!c) { d.innerHTML = '<p class="empty">Kliknij element na mapie, żeby zobaczyć jego sygnał.</p>' + LOG_HTML; bindLogPanel(); return; }
+  d.innerHTML = `
+    <h2>${keyLabel(c.key)}</h2>
+    <div class="field"><label>Nazwa</label><input id="f-name" type="text" value="${escapeHtml(c.name)}"></div>
+    <div class="field"><label>Typ</label><div class="types">${Object.entries(TYPES).map(([t, l]) => `<button data-t="${t}" class="${c.type === t ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label class="check"><input id="f-broken" type="checkbox" ${c.broken ? 'checked' : ''}> Uszkodzona: blokuj w filtrze</label></div>
+    <div class="field"><label class="check" title="Przepuszcza tylko szybkie ruchy ręką (2+ kroki w 250 ms); wolne pełzanie wartości jest odrzucane"><input id="f-drift" type="checkbox" ${c.drift ? 'checked' : ''}> Pełza sama: filtruj wolne zmiany</label></div>
+    <div class="field"><label>Sygnał, ostatnie 15 s</label><canvas id="spark" width="520" height="240"></canvas></div>
+    <div class="field"><dl>
+      <dt>Wartość</dt><dd id="d-v">–</dd>
+      <dt>Zakres</dt><dd id="d-r">–</dd>
+      <dt>Wiadomości</dt><dd id="d-c">–</dd>
+      <dt>W burstach</dt><dd id="d-b">–</dd>
+      <dt>Ostatnio</dt><dd id="d-l">–</dd>
+      <dt>DAW (filtr)</dt><dd id="d-f">–</dd>
+      <dt>Odrzucone</dt><dd id="d-fd">–</dd>
+    </dl></div>
+    <div class="field" style="display:flex;gap:6px">
+      <button id="f-reset">Zeruj statystyki</button>
+      <button id="f-remove" class="danger">Usuń z mapy</button>
+    </div>
+    ${LOG_HTML}`;
+  bindLogPanel();
+  let renameTimer = 0;
+  $('f-name').oninput = (e) => {
+    c.name = e.target.value; save(); const n = document.querySelector(`#c-${CSS.escape(c.key)} .name`); if (n) n.textContent = c.name;
+    clearTimeout(renameTimer); renameTimer = setTimeout(() => logAction('rename', c.key, { name: c.name }), 800);
+  };
+  d.querySelectorAll('.types button').forEach((b) => b.onclick = () => { logAction('type', c.key, { from: c.type, to: b.dataset.t }); c.type = b.dataset.t; save(); renderCtl(c.key); renderDetail(); });
+  $('f-drift').onchange = (e) => { c.drift = e.target.checked; logAction('drift', c.key, Object.assign({ drift: c.drift }, liveSummary(c.key))); save(); renderCtl(c.key); };
+  $('f-broken').onchange = (e) => { c.broken = e.target.checked; logAction('broken', c.key, Object.assign({ broken: c.broken }, liveSummary(c.key))); save(); renderCtl(c.key); updateCounts(); };
+  $('f-reset').onclick = () => { logAction('reset-stats', c.key, liveSummary(c.key)); live.delete(c.key); };
+  $('f-remove').onclick = () => {
+    logAction('remove', c.key, liveSummary(c.key));
+    document.getElementById('c-' + c.key)?.remove(); delete controls[c.key]; save();
+    if (live.has(c.key)) inbox.add(c.key);
+    selected = null; inboxDirty = true; renderDetail(); updateCounts();
+  };
+}
+function updateDetail(now) {
+  const c = selected && controls[selected]; if (!c || !$('spark')) return;
+  const s = live.get(c.key);
+  $('d-v').textContent = s ? Math.round(s.v) : '–';
+  $('d-r').textContent = s ? `${Math.round(s.min)}–${Math.round(s.max)}` : '–';
+  $('d-c').textContent = s ? s.count : '–';
+  $('d-b').textContent = s ? s.bursts + '×' : '–';
+  $('d-l').textContent = s ? ((now - s.last) / 1000).toFixed(1) + ' s temu' : '–';
+  const f = fstat.get(c.key);
+  $('d-f').textContent = f && f.v != null ? `${f.v} (przeszło ${f.out})` : '–';
+  $('d-fd').textContent = f && Object.keys(f.drops).length ? Object.entries(f.drops).map(([w, n]) => `${w} ${n}`).join(', ') : '–';
+  const cv = $('spark'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = '#2a2f3a'; g.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, H * i / 4); g.lineTo(W, H * i / 4); g.stroke(); }
+  if (!s || !s.hist.length) return;
+  const X = (t) => W - (now - t) / HIST_MS * W, Y = (v) => H - 6 - (v / 127) * (H - 12);
+  g.strokeStyle = c.broken ? '#ff5d5d' : '#4fb3ff'; g.lineWidth = 2; g.beginPath();
+  // step line: a value holds until the next message
+  for (let i = 0; i < s.hist.length; i += 2) {
+    const x = X(s.hist[i]), y = Y(s.hist[i + 1]);
+    if (i === 0) g.moveTo(x, y); else { g.lineTo(x, Y(s.hist[i - 1])); g.lineTo(x, y); }
+  }
+  g.lineTo(W, Y(s.hist[s.hist.length - 1])); g.stroke();
+  g.fillStyle = g.strokeStyle;
+  for (let i = 0; i < s.hist.length; i += 2) g.fillRect(X(s.hist[i]) - 1.5, Y(s.hist[i + 1]) - 1.5, 3, 3);
+}
+
+// ---------- header actions ----------
+function updateCounts() {
+  const list = Object.values(controls);
+  $('count-map').textContent = list.length;
+  $('count-broken').textContent = list.filter((c) => c.broken).length;
+}
+$('btn-edit').onclick = () => { editMode = !editMode; $('btn-edit').classList.toggle('on', editMode); $('board').classList.toggle('edit', editMode); };
+function exportData() {
+  const list = Object.values(controls).sort((a, b) => sortKeys(a.key, b.key));
+  return {
+    exported: new Date().toISOString(),
+    session: SESSION,
+    controls: list.map(({ key, kind, ch, num, type, name, x, y, broken, drift }) => ({ key, kind, ch, num, type, name, x, y, broken, drift: !!drift })),
+    blocked: list.filter((c) => c.broken).map(({ kind, ch, num }) => ({ kind, ch, num })),
+    drift: list.filter((c) => c.drift && !c.broken).map(({ kind, ch, num }) => ({ kind, ch, num })),
+    ignored: [...ignored].sort(sortKeys),
+  };
+}
+$('btn-export').onclick = () => {
+  logAction('export', null, { controls: Object.keys(controls).length, ignored: ignored.size });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(exportData(), null, 2)], { type: 'application/json' }));
+  a.download = 'midi-map.json'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('btn-import').onclick = () => $('file').click();
+$('file').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    for (const k of Object.keys(controls)) delete controls[k];
+    for (const c of data.controls || []) controls[c.key] = c;
+    ignored.clear(); (data.ignored || []).forEach((k) => ignored.add(k));
+    logAction('import', null, { file: f.name, controls: Object.keys(controls).length, ignored: ignored.size });
+    save(); clearTimeout(stateTimer);
+    await fetch('/state', { method: 'POST', body: JSON.stringify(exportData(), null, 2) }).catch(() => {});
+    await flushLog(); location.reload();
+  } catch (err) { alert('Nie udało się wczytać pliku: ' + err.message); }
+};
+$('btn-reset').onclick = async () => {
+  if (!confirm('Usunąć cały układ i listę ignorowanych?')) return;
+  // midi-map.json on disk is left as it was: a backup of the layout before the reset
+  logAction('reset', null, { controls: Object.keys(controls).length, ignored: ignored.size });
+  await flushLog();
+  localStorage.removeItem(STORE); location.reload();
+};
+
+// ---------- loop ----------
+function frame(now) {
+  if (inboxDirty) renderInbox();
+  for (const key of changed) { if (controls[key]) updateCtl(key); else if (inbox.has(key)) updateInboxItem(key); }
+  changed.clear();
+  updateDetail(now);
+  $('log-count').textContent = logSeq;
+  if (uiLines.dirty) {
+    const el = $('log');
+    if (el) { const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4; el.textContent = uiLines.join('\n'); if (atBottom) el.scrollTop = el.scrollHeight; }
+    uiLines.dirty = false;
+  }
+  requestAnimationFrame(frame);
+}
+setInterval(() => { $('rate').textContent = msgThisSec; msgThisSec = 0; }, 1000);
+
+logEv('session', {
+  note: 'start', session: SESSION, url: location.href, userAgent: navigator.userAgent,
+  burstRule: { windowMs: BURST_WINDOW, minDistinct: BURST_MIN, holdMs: BURST_HOLD, endMs: BURST_END },
+  controls: Object.keys(controls).length, ignored: [...ignored].sort(sortKeys),
+});
+Object.keys(controls).forEach(renderCtl);
+updateCounts(); renderDetail();
+requestAnimationFrame(frame);
+
+// Demo mode (?demo): fake signals, for trying the UI without the controller.
+if (new URLSearchParams(location.search).has('demo')) {
+  $('dev').textContent = 'tryb demo'; $('dev-dot').classList.add('ok');
+  const vals = {};
+  setInterval(() => {
+    const cc = [3, 4, 14, 25, 36, 58, 70][Math.floor(Math.random() * 7)];
+    vals[cc] = Math.max(0, Math.min(127, (vals[cc] ?? 64) + Math.round((Math.random() - 0.5) * 12)));
+    handle([0xb0, cc, vals[cc]], 'demo');
+    if (Math.random() < 0.02) handle([0x90, 60, Math.random() < 0.5 ? 0 : 127], 'demo');
+    if (Math.random() < 0.004) [1, 12, 23, 34, 45, 56, 67, 78].forEach((n) => handle([0xb0, n, 127], 'demo'));
+  }, 40);
+} else initMidi();
+
+$('out').onchange = (e) => selectOutput(e.target.value);
+window.midiMapper = { feed: handle, filter }; // hook for testing from devtools
+</script>
+</body>
+</html>
